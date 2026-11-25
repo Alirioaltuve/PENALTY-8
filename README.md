@@ -25,13 +25,20 @@ Esta versión implementa el contrato **PENALTY-8 v1.0**:
 
 ```
 striker/
-├── striker.h            ISA, ALU, control, registros, memorias, buzón y Striker8
-├── striker.cpp          Implementación del hardware y del secuenciador
-├── programa_striker.h   Programa máquina de 99 palabras de 16 bits y constantes
-├── pruebas_striker.cpp  Banco de pruebas (561 comprobaciones) y ensamblador .asm
-├── programa.asm         Programa de ejemplo para `make asm`
-├── Makefile             Compilación y ejecución (WSL/Linux y Windows)
-└── README.md            Este documento
++-- isa_risc.h              ISA de 16 bits, formatos y decodificacion
++-- alu8.h/.cpp             ALU de 8 bits y banderas Z/C
++-- unidad_control.h/.cpp   Decodificador de senales
++-- banco_registros.h/.cpp  8 registros de 8 bits
++-- memorias.h/.cpp         Memoria 256x16 de programa y 256x8 de datos
++-- buzon_striker.h/.cpp    Buzon REQ/ACK con GOALKEEPER-8
++-- cpu_striker.h/.cpp      Pipeline IF/ID/EX/MEM/WB
++-- programa_lanzamiento.h  Programa de 99 palabras y constantes
++-- ensamblador_asm.h/.cpp  Ensamblador .asm de dos pasadas
++-- portero_simulado.h      Portero de apoyo para las pruebas
++-- pruebas_striker.cpp     Banco de pruebas (561 comprobaciones)
++-- programa.asm            Programa de ejemplo para `make asm`
++-- Makefile                Compilacion y ejecucion (WSL/Linux y Windows)
++-- README.md               Este documento
 ```
 
 ---
@@ -238,7 +245,8 @@ IF → ID → EX → MEM → WB
 |---|---|
 | **IF** (búsqueda) | Lee `mem_programa[PC]` y avanza `PC ← PC + 1`. |
 | **ID** (decodificación) | Decodifica el opcode, lee `Rs1`/`Rs2` y resuelve los saltos con las banderas reenviadas desde EX. |
-| **EX** (ejecución) | Calcula la ALU, el destino de un salto y el dato que se guardará o enviará. |
+| **EX** (ejecución) | Calcula la ALU, el destino de un salto y el 
+dato que se guardará o enviará. |
 | **MEM** (memoria) | Lee/escribe la memoria de datos, lee puertos de E/S y escribe en el buzón. |
 | **WB** (escritura) | Escribe el resultado en el banco de registros. |
 
@@ -327,7 +335,7 @@ guarda en `0x36`/`0x37`.
 
 ## 8. Programa de lanzamiento
 
-El programa (`programa_striker.h`, **99 palabras de 16 bits**) ejecuta el
+El programa (`programa_lanzamiento.h`, **99 palabras de 16 bits**) ejecuta el
 algoritmo completo dentro de la CPU:
 
 1. **Lee** `X`, `Y`, potencia y modo por los puertos `IN` `0x00`–`0x03`.
@@ -401,7 +409,7 @@ algoritmo completo dentro de la CPU:
 
 ### Listado resumido del programa
 
-El listado completo, palabra a palabra, está en `programa_striker.h`. Las
+El listado completo, palabra a palabra, está en `programa_lanzamiento.h`. Las
 etiquetas principales son:
 
 | Etiqueta | Palabra | Función |
