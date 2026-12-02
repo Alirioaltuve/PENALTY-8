@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -197,7 +198,8 @@ static void imprimir_linea_etapa(const std::string& nombre,
 class DemoStriker {
 public:
     DemoStriker()
-        : reloj("reloj", 10, SC_NS), dut("STRIKER8"), portero("PORTERO") {
+        : reloj("reloj", 10, SC_NS), dut("STRIKER8"), portero("PORTERO"),
+          generador(std::random_device{}()) {
         conectar();
         reset.write(true);
         lanzar.write(false);
@@ -223,6 +225,7 @@ private:
     sc_clock reloj;
     Striker8 dut;
     RespondedorPortero portero;
+    std::mt19937 generador;
 
     sc_signal<bool> reset, lanzar;
     sc_signal<sc_uint<8>> in_x, in_y, in_p, in_modo;
@@ -508,24 +511,32 @@ void DemoStriker::disparo_manual() {
 }
 
 void DemoStriker::disparo_automatico() {
-    titulo("Disparo automatico (modo 1)");
+    titulo("Disparo automatico aleatorio");
+    std::uniform_int_distribution<unsigned> distribuir_x(0, 31);
+    std::uniform_int_distribution<unsigned> distribuir_y(0, 15);
+    std::uniform_int_distribution<unsigned> distribuir_potencia(1, 100);
+    const unsigned x = distribuir_x(generador);
+    const unsigned y = distribuir_y(generador);
+    const unsigned potencia = distribuir_potencia(generador);
+    std::cout << "Entrada generada: X=" << x << " Y=" << y
+              << " Potencia=" << potencia << "\n";
+
     const uint8_t respuesta[6] = {0xB2, 0x11, 0x22, 0x33, 0x44, 0x55};
     portero.configurar(respuesta, 3, true);
     dut.cargar_programa_predeterminado();
-    const bool halt = lanzar_programa(28, 12, 90, 1);
+
+    // La CPU calcula los valores generados; no usa la esquina fija del modo 1.
+    const bool halt = lanzar_programa(x, y, potencia, 0);
     imprimir_resumen_disparo(halt);
 }
 
 bool DemoStriker::ejecutar_paso_a_paso() {
-    std::cout << "Enter: ciclo | c: terminar | q: menu\n";
+    std::cout << "Enter: ciclo | q: menu\n";
     imprimir_encabezado_traza();
     while (!detenido.read() && dut.ciclos_ejecutados() < MAX_CICLOS_ASM) {
         std::string orden;
         if (!leer_linea("> ", orden)) return detenido.read();
         if (orden == "q" || orden == "Q") return false;
-        if (orden == "c" || orden == "C") {
-            return ejecutar_hasta_halt(MAX_CICLOS_ASM, false);
-        }
         if (!orden.empty()) continue;
         imprimir_ciclo(avanzar_observado(), true);
     }
@@ -565,16 +576,13 @@ bool DemoStriker::ejecutar_breakpoint() {
     titulo("Pipeline detenido");
     imprimir_pipeline();
     imprimir_memoria_no_nula();
-    std::cout << "Enter: ciclo | c: continuar | q: menu\n";
+    std::cout << "Enter: ciclo | q: menu\n";
     imprimir_encabezado_traza();
 
     while (!detenido.read() && dut.ciclos_ejecutados() < MAX_CICLOS_ASM) {
         std::string orden;
         if (!leer_linea("> ", orden)) return detenido.read();
         if (orden == "q" || orden == "Q") return false;
-        if (orden == "c" || orden == "C") {
-            return ejecutar_hasta_halt(MAX_CICLOS_ASM, false);
-        }
         if (!orden.empty()) continue;
         imprimir_ciclo(avanzar_observado(), true);
     }

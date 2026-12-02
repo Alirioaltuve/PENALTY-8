@@ -19,27 +19,46 @@ Esta versión implementa el contrato **PENALTY-8 v1.0**:
 > simulada. Ninguna interfaz gráfica participa en los cálculos y el procesador
 > no se sustituye por funciones C++ que calculen el tiro directamente.
 
+### Configuración actual de la demo
+
+El proyecto tiene un único programa principal, **`demo_striker`**, que sirve tanto
+para abrir el menú interactivo como para ejecutar un archivo `.asm` pasado por
+línea de comandos. Ya no se compila un ejecutable de pruebas independiente.
+
+El menú actual ofrece cuatro opciones: disparo manual, disparo automático
+aleatorio, ejecución en vivo de un `.asm` y salida. La opción automática genera
+`X` en `0..31`, `Y` en `0..15` y potencia en `1..100` con
+`std::random_device`/`std::mt19937`; esos valores se ejecutan en la CPU real con
+`modo = 0` para evitar que la ROM sustituya la entrada por su esquina fija.
+La ejecución `.asm` permite observar el pipeline ciclo a ciclo, avanzar con
+`Enter` o detenerse en un breakpoint por ciclo/`PC`.
+
 ---
 
 ## 1. Estructura del entregable
 
 ```
-striker/
+striker-8/
 +-- isa_risc.h              ISA de 16 bits, formatos y decodificacion
 +-- alu8.h/.cpp             ALU de 8 bits y banderas Z/C
 +-- unidad_control.h/.cpp   Decodificador de senales
 +-- banco_registros.h/.cpp  8 registros de 8 bits
 +-- memorias.h/.cpp         Memoria 256x16 de programa y 256x8 de datos
 +-- buzon_striker.h/.cpp    Buzon REQ/ACK con GOALKEEPER-8
-+-- cpu_striker.h/.cpp      Pipeline IF/ID/EX/MEM/WB
++-- cpu_striker.h/.cpp      Pipeline IF/ID/EX/MEM/WB y getters de observacion
 +-- programa_lanzamiento.h  Programa de 99 palabras y constantes
 +-- ensamblador_asm.h/.cpp  Ensamblador .asm de dos pasadas
-+-- portero_simulado.h      Portero de apoyo para las pruebas
-+-- pruebas_striker.cpp     Banco de pruebas (561 comprobaciones)
++-- portero_simulado.h      Respondedor REQ/ACK usado por la demo
++-- demo_striker.cpp        Unico sc_main: menu, CLI, trazas y breakpoints
++-- examples_asm/           Programas .asm seleccionables desde el menu
 +-- programa.asm            Programa de ejemplo para `make asm`
-+-- Makefile                Compilacion y ejecucion (WSL/Linux y Windows)
++-- Makefile                Compilacion y ejecucion en WSL/Linux
 +-- README.md               Este documento
 ```
+
+Todos los módulos anteriores se enlazan en **un solo ejecutable**:
+`demo_striker`. El archivo `demo_striker.cpp` contiene el único `sc_main`; la
+CPU, la ALU, las memorias, el buzón y el ensamblador siguen separados por módulo.
 
 ---
 
@@ -355,11 +374,17 @@ algoritmo completo dentro de la CPU:
 
 ### Contrato del modo
 
-- `0` → manual: se usan los valores del usuario.
-- `1` → automático: el programa elige `(28, 12)` y potencia `90`.
+- `0` → camino de entrada externa: se usan los valores presentes en los puertos.
+- `1` → camino automático fijo de la ROM: el programa elige `(28, 12)` y
+  potencia `90`.
 - Cualquier otro valor → el programa solo compara contra cero, por lo que
-  también sigue el camino automático. Este comportamiento está documentado y
-  cubierto por la prueba 13.
+  también sigue el camino automático fijo.
+
+Este comportamiento de la ROM se conserva sin cambios. Sin embargo, la opción 2
+del menú actual es un **disparo automático aleatorio**: C++ genera únicamente la
+entrada `(X,Y,Potencia)` y llama a `Striker8` con `modo = 0`. De esta forma el
+cálculo de `dx`, `dy`, `Pf` y `T` lo realiza el programa de 99 palabras con los
+valores aleatorios, no una función C++ ni las constantes `AUTO_X/AUTO_Y/AUTO_P`.
 
 ### Petición enviada al portero
 
@@ -431,43 +456,63 @@ etiquetas principales son:
 
 ## 9. Compilación y ejecución
 
-### WSL / Linux (entorno principal)
+### WSL / Linux (entorno actual)
 
-Requisitos: `g++` con C++17, SystemC 3.0.2 y `pkg-config`.
+Requisitos: Ubuntu en WSL, `g++` con C++17, SystemC 3.0.2, `make` y
+`pkg-config`. Desde la carpeta `striker-8/`:
 
 ```bash
-cd ruta/del/proyecto/striker
-make          # compila las pruebas
-make run      # compila y ejecuta
-make asm      # ensambla y ejecuta programa.asm
-make asm ASM=mi_programa.asm   # ensambla y ejecuta otro archivo
-make clean    # borra el ejecutable
+make                         # compila demo_striker
+make run                     # compila si hace falta y abre el menu
+make demo                    # equivalente a make run
+make clean && make           # recompilacion limpia
+make asm                     # ensambla y ejecuta programa.asm
+make asm ASM=suma.asm        # busca examples_asm/suma.asm
+make asm ASM=ruta/archivo.asm
 ```
 
-El `Makefile` detecta SystemC con:
+También se puede usar directamente el único ejecutable:
+
+```bash
+./demo_striker                    # menu interactivo
+./demo_striker examples_asm/suma.asm
+./demo_striker suma.asm           # tambien busca en examples_asm/
+```
+
+El `Makefile` obtiene los parámetros de SystemC mediante:
 
 ```bash
 pkg-config --cflags --libs systemc
 ```
 
-Si el archivo `.pc` no existe, usa `-lsystemc -lpthread`. El estándar por
-defecto en Linux/WSL es `-std=c++17`.
+Si el archivo `.pc` no existe, utiliza `-lsystemc -lpthread`. La compilación
+actual es `-std=c++17 -O2 -Wall -Wextra` y genera solamente `demo_striker`.
 
-### Windows (MSYS2 / MinGW, opcional)
+### Menú interactivo simplificado
 
-```bash
-make SYSTEMC_HOME=<ruta-a-systemc> run
-```
+1. **Disparo manual**: solicita `X`, `Y` y potencia, ejecuta la ROM de 99
+   palabras con `modo = 0` y muestra `X`, `Y`, `T`, `Pf`, ciclos, `PC`, `Z/C`
+   y `R0..R7`.
+2. **Disparo automático**: genera una entrada aleatoria válida, la muestra y
+   ejecuta esos valores reales en la CPU con `modo = 0`. Por tanto, ejecuciones
+   consecutivas no están limitadas a la salida fija `(28,12,90)` de la ROM.
+3. **Ejecutar archivo .asm**: lista `examples_asm/`, ensambla el archivo elegido
+   y ofrece traza completa, paso a paso o breakpoint. En los dos últimos modos,
+   `Enter` avanza exactamente un ciclo y `q` vuelve al menú; no existe un atajo
+   para saltar los ciclos restantes.
 
-El `Makefile` usa `-std=c++20` y `-lws2_32` en Windows, y permite sobrescribir
-`SYSTEMC_HOME`, `SYSTEMC_CFLAGS`, `SYSTEMC_LDFLAGS` y `SYSTEMC_LIBS`.
+La opción **0** cierra el programa.
 
 ---
 
-## 10. Pruebas
+## 10. Demo, programas `.asm` y validación
 
-`pruebas_striker.cpp` ejecuta **15 grupos** y **561 comprobaciones**. El
-programa devuelve `0` si todas pasan y `1` si hay algún fallo.
+### Referencia histórica de pruebas arquitectónicas
+
+La versión actual concentra la ejecución en `demo_striker` y ya no incluye el
+antiguo banco `pruebas_striker.cpp`. Como referencia técnica, la batería
+histórica ejecutaba **15 grupos y 561 comprobaciones** sobre los mismos módulos
+arquitectónicos. Sus casos cubiertos fueron:
 
 1. Codificación de la ISA de 16 bits y formatos R, I y J.
 2. ALU de 3 bits, incluida la semántica `C = 1` si `A ≥ B`.
@@ -488,71 +533,82 @@ programa devuelve `0` si todas pasan y `1` si hay algún fallo.
 15. Pipeline: solapamiento de instrucciones (21 instrucciones + `HALT` en
     25 ciclos, frente a 63 del modelo multiciclo).
 
-### Programas externos `.asm`
+### Programas externos `.asm` y ensamblador de dos pasadas
 
-El ejecutable es universal: puede ensamblar y ejecutar cualquier programa de
-hasta 256 palabras sin recompilar. Desde `make`:
-
-```bash
-make asm                       # usa programa.asm
-make asm ASM=mi_programa.asm   # usa otro archivo
-```
-
-O directamente, con opciones:
+`demo_striker` puede ensamblar y ejecutar cualquier programa válido de **1 a 256
+palabras sin recompilar**. Si el nombre no contiene una ruta, también se busca
+en `examples_asm/`:
 
 ```bash
-./pruebas_striker mi_programa.asm --max-ciclos 5000 --mem 64
+make asm
+make asm ASM=mi_programa.asm
+./demo_striker mi_programa.asm
+./demo_striker examples_asm/mi_programa.asm
 ```
 
-| Opción | Significado |
-|---|---|
-| `--max-ciclos N` | Corta la ejecución tras `N` ciclos (por defecto 100000) |
-| `--mem N` | Vuelca las posiciones no nulas entre las primeras `N` de memoria de datos (por defecto 32) |
+El ensamblador real está en `ensamblador_asm.h/.cpp` y sigue este flujo:
 
-Formato del archivo: una instrucción por línea, comentarios con `;` o `#`,
-números en decimal o hexadecimal (`0x2A`) y registros `R0`–`R7`. Los saltos usan
-**dirección numérica de palabra** (no hay etiquetas):
+1. **Lectura y primera pasada**: abre el archivo desde disco, elimina
+   comentarios `;`/`#`, separa etiquetas, mnemónicos y operandos, y asigna una
+   dirección de palabra a cada etiqueta.
+2. **Segunda pasada**: resuelve etiquetas o direcciones numéricas y codifica
+   cada instrucción R/I/J en una palabra de 16 bits mediante los ayudantes de
+   `isa_risc.h`.
+3. **Carga y ejecución**: la demo muestra las palabras generadas, limpia la
+   memoria de datos, carga la memoria de instrucciones y lanza la CPU real. La
+   ejecución `.asm` tiene un límite de seguridad de 100000 ciclos.
 
-```
+El formato admite registros `R0`–`R7`, números decimales o hexadecimales,
+etiquetas y una instrucción por línea:
+
+```asm
 ; Resta 10 - 4
-LDI R0, 10
-LDI R1, 4
-SUB R2, R0, R1
-HALT
+inicio: LDI R0, 10
+        LDI R1, 4
+        SUB R2, R0, R1
+        HALT
 ```
 
-Salida correspondiente:
+Salida actual de `make asm`:
 
-```
-Programa: programa.asm
-Instrucciones: 4
+```text
+Programa: programa.asm (4 instrucciones)
 Palabras de 16 bits:
-  [  0] 0x380A
-  [  1] 0x3904
-  [  2] 0x1A04
-  [  3] 0x9800
-
-Ciclos ejecutados: 8
-Estado final: HALT
-PC final: 4  IR final: 0x9800
-Banderas: Z = 0  C = 1
+  000:0x380A  001:0x3904  002:0x1A04  003:0x9800
+CPU: ciclos=8 PC=4 IR=0x9800 Z=0 C=1 estado=HALT
 ```
 
-> En este modo las entradas `IN` valen 0 y el portero simulado está
+Desde la **opción 3 del menú**, el mismo ensamblador se ejecuta nuevamente cada
+vez que se selecciona un archivo, por lo que los cambios guardados en el `.asm`
+se observan sin recompilar. Después se puede elegir:
+
+- **Traza completa**: una fila por ciclo con `PC`, `IF`, `ID`, `EX`, `MEM`,
+  `WB`, `Z` y `C`. Las instrucciones mostradas proceden de los registros reales
+  del pipeline; también se identifican stalls y flushes.
+- **Paso a paso**: `Enter` avanza un ciclo e imprime además `R0..R7`; `q` sale.
+- **Breakpoint**: se detiene por ciclo o `PC`, muestra las cinco etapas,
+  registros y memoria no nula, y después solo permite `Enter` para avanzar o
+  `q` para salir.
+
+> En la ejecución `.asm` las entradas `IN` valen 0 y el portero simulado está
 > desactivado: un programa que espere ACK terminará por timeout.
 
-### Resultados esperados de los lanzamientos
+### Resultados de referencia de los lanzamientos
+
+Estos casos documentan el comportamiento de la ROM. La fila de modo 1 es una
+referencia del camino fijo; la opción 2 actual genera entradas variables y usa
+modo 0, por lo que sus resultados dependen de los valores mostrados en pantalla.
 
 | Caso | Entrada (X, Y, P, modo) | X | Y | T | Pf | dx | dy | Petición |
 |---|---|---:|---:|---:|---:|---:|---:|---|
 | Manual | 20, 8, 85, 0 | 20 | 8 | 31 | 93 | 4 | 0 | `A1 14 08 1F 5D` |
-| Automático | 5, 3, 50, 1 | 28 | 12 | 36 | 100 | 12 | 4 | `A1 1C 0C 24 64` |
+| ROM fija | 5, 3, 50, 1 | 28 | 12 | 36 | 100 | 12 | 4 | `A1 1C 0C 24 64` |
 | Saturado | 200, 200, 200, 0 | 31 | 15 | 42 | 100 | 15 | 7 | `A1 1F 0F 2A 64` |
 | Extremo | 0, 0, 0, 0 | 0 | 0 | 144 | 0 | 16 | 8 | `A1 00 00 90 00` |
 | Centro | 5, 12, 50, 0 | 5 | 12 | 73 | 62 | 11 | 4 | `A1 05 0C 49 3E` |
 
-En las pruebas integradas, el portero simulado devuelve 6 bytes arbitrarios
-(configurables) y se comprueba que:
+En la demo, el portero simulado devuelve 6 bytes configurables y se conserva el
+siguiente comportamiento del protocolo:
 
 - El pulso `req_valid` se genera exactamente una vez por lanzamiento.
 - Los 5 bytes de la petición son correctos.
@@ -562,9 +618,9 @@ En las pruebas integradas, el portero simulado devuelve 6 bytes arbitrarios
 - El programa confirma con ACK y deja `0x38 = 1`.
 - Sin portero, el programa termina por timeout con `0x38 = 0`.
 
-Salida final esperada:
+Resultado histórico de la batería arquitectónica anterior:
 
-```
+```text
 Comprobaciones: 561   Fallos: 0
 RESULTADO: TODAS LAS PRUEBAS PASARON
 ```
@@ -578,9 +634,9 @@ RESULTADO: TODAS LAS PRUEBAS PASARON
 - **Semántica de los 6 bytes de respuesta**: el programa los transporta y los
   guarda, pero su significado (tipo de respuesta, resultado del portero, etc.)
   debe definirse conjuntamente.
-- **Sin conexión real con GOALKEEPER-8**: el banco de pruebas usa un portero
-  simulado que respeta el handshake REQ/ACK. No se implementa el modelo interno
-  del portero ni se inventan instrucciones para él.
+- **Sin conexión real con GOALKEEPER-8**: la demo usa un portero simulado que
+  respeta el handshake REQ/ACK. No se implementa el modelo interno del portero
+  ni se inventan instrucciones para él.
 - **Interfaz SFML**: no forma parte de este conjunto de archivos; aquí solo se
   entrega el núcleo del computador. No se ha modificado ningún archivo de la
   interfaz gráfica.
@@ -608,3 +664,6 @@ RESULTADO: TODAS LAS PRUEBAS PASARON
 - ✅ Cálculos realizados por el programa de la CPU, no por la interfaz.
 - ✅ Código y documentación en español.
 - ✅ C++17 y SystemC 3.0.2 en WSL.
+- ✅ Un solo ejecutable, `demo_striker`, para el menú y la ejecución `.asm`.
+- ✅ Disparo automático aleatorio calculado por la CPU real con `modo = 0`.
+- ✅ Traza, paso a paso y breakpoints sin atajos que oculten ciclos del pipeline.
