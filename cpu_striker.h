@@ -167,6 +167,23 @@ SC_MODULE(Striker8) {
     unsigned valor_pc() const { return pc_reg; }                      ///< PC actual
     unsigned valor_ir() const { return ir_reg; }                      ///< ultima instruccion
 
+    // [PIPELINE] Consultas de solo lectura para trazas y breakpoints.
+    bool if_id_valido() const { return if_id.valido; }
+    uint16_t if_id_instruccion() const { return if_id.instruccion; }
+    unsigned if_id_opcode() const { return isa8::codigo(if_id.instruccion); }
+
+    bool id_ex_valido() const { return id_ex.valido; }
+    uint16_t id_ex_instruccion() const { return id_ex.instruccion; }
+    unsigned id_ex_opcode() const { return isa8::codigo(id_ex.instruccion); }
+
+    bool ex_mem_valido() const { return ex_mem.valido; }
+    uint16_t ex_mem_instruccion() const { return ex_mem.instruccion; }
+    unsigned ex_mem_opcode() const { return isa8::codigo(ex_mem.instruccion); }
+
+    bool mem_wb_valido() const { return mem_wb.valido; }
+    uint16_t mem_wb_instruccion() const { return mem_wb.instruccion; }
+    unsigned mem_wb_opcode() const { return isa8::codigo(mem_wb.instruccion); }
+
 private:
     enum Estado { REPOSO, ACTIVO, DETENIDO };  ///< REPOSO: espera; ACTIVO: ejecuta; DETENIDO: HALT
 

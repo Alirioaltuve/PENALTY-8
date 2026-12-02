@@ -1,6 +1,6 @@
 # Binarios generados por la compilacion
-pruebas_striker
-pruebas_striker.exe
+demo_striker
+demo_striker.exe
 *.o
 *.obj
 *.exe
