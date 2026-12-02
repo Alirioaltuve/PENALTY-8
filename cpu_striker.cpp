@@ -9,6 +9,7 @@
 
 // ---- [PIPELINE] Striker8: secuenciador de 5 etapas ----
 // [PIPELINE] Estados REPOSO/ACTIVO/DETENIDO; cada flanco: WB, EX, ID, MEM.
+// [FETCH] IF: el PC lee la instruccion de la memoria de programa.
 // [FORWARDING] EX/MEM y MEM/WB, y bypass WB->ID con escritura primero.
 // [STALL] load-use; [FLUSH] salto en ID; [HALT] termina en WB.
 void Striker8::procesar() {
@@ -265,7 +266,7 @@ void Striker8::procesar() {
         id_ex_siguiente.valido = false;
         pc_siguiente = pc_reg;
     } else {
-        // [PIPELINE] IF normal: mem[PC] y PC+1.
+        // [FETCH] IF normal: mem[PC] y PC+1.
         if_id_siguiente.valido = true;
         if_id_siguiente.instruccion = memoria_programa->contenido(pc_reg);
         if_id_siguiente.pc = pc_reg;

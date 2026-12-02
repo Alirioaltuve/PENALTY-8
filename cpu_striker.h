@@ -269,6 +269,7 @@ private:
 
     // ---- [PIPELINE] Cables internos de un ciclo entre submodulos ----
 
+    // [FETCH] PC e instruccion que viajan del IF a la memoria de programa.
     sc_signal<sc_uint<8>>  sig_pc;          ///< PC a la memoria de programa
     sc_signal<sc_uint<16>> sig_ir;          ///< instruccion retirada
     sc_signal<sc_uint<16>> sig_instruccion; ///< palabra leida

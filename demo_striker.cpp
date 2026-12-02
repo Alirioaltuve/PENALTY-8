@@ -1,10 +1,14 @@
-// Demo de STRIKER-8: disparos, ejecucion .asm y observacion del pipeline.
+// ============================================================
+// [DEMO] demo_striker.cpp - menu, disparos y trazas del pipeline
+// Conecta el Striker8 real con un portero simulado para la demo.
+// ============================================================
 
 #include <systemc.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
@@ -12,6 +16,8 @@
 #include <sstream>
 #include <string>
 #include <vector>
+
+#include <unistd.h>
 
 #include "cpu_striker.h"
 #include "ensamblador_asm.h"
@@ -21,10 +27,81 @@
 namespace fs = std::filesystem;
 
 static const int ANCHO_ETAPA = 20;
+static const int ANCHO_PANEL = 68;
 static const unsigned long MAX_CICLOS_ASM = 100000;
 
+// ---- [UI] Colores ANSI y ayudas para alinear paneles y tablas ----
+namespace ui {
+
+static const char RESTABLECER[] = "\033[0m";
+static const char TITULO[] = "\033[1;36m";
+static const char CIAN[] = "\033[36m";
+static const char VERDE[] = "\033[32m";
+static const char AMARILLO[] = "\033[33m";
+static const char ROJO[] = "\033[31m";
+static const char GRIS[] = "\033[90m";
+
+static bool colores_activos() {
+    static const bool activos =
+        std::getenv("NO_COLOR") == nullptr && ::isatty(STDOUT_FILENO) != 0;
+    return activos;
+}
+
+static std::string color(const std::string& texto, const char* codigo) {
+    if (!colores_activos() || codigo == nullptr || *codigo == '\0') return texto;
+    return std::string(codigo) + texto + RESTABLECER;
+}
+
+static std::string repetir(const std::string& texto, size_t cantidad) {
+    std::string resultado;
+    for (size_t i = 0; i < cantidad; ++i) resultado += texto;
+    return resultado;
+}
+
+static std::string rellenar(const std::string& texto, size_t ancho,
+                            bool derecha = false) {
+    if (texto.size() >= ancho) return texto;
+    const std::string espacios(ancho - texto.size(), ' ');
+    return derecha ? espacios + texto : texto + espacios;
+}
+
+static std::string celda(const std::string& texto, size_t ancho,
+                         const char* codigo, bool derecha = false) {
+    return color(rellenar(texto, ancho, derecha), codigo);
+}
+
+} // namespace ui
+
 static void titulo(const std::string& texto) {
-    std::cout << "\n" << texto << "\n";
+    std::cout << "\n" << ui::color(texto, ui::TITULO) << "\n";
+}
+
+static void panel_borde(const char* izquierda, const char* centro,
+                        const char* derecha) {
+    std::cout << ui::color(std::string(izquierda) +
+                           ui::repetir(centro, ANCHO_PANEL - 2) + derecha,
+                           ui::GRIS) << "\n";
+}
+
+static void panel_linea(const std::string& texto, const char* color = "") {
+    std::cout << ui::color("│ ", ui::GRIS)
+              << ui::celda(texto, ANCHO_PANEL - 4, color)
+              << ui::color(" │", ui::GRIS) << "\n";
+}
+
+static void panel_inicio(const std::string& titulo_panel,
+                         const char* color = ui::TITULO) {
+    panel_borde("┌", "─", "┐");
+    panel_linea(titulo_panel, color);
+    panel_borde("├", "─", "┤");
+}
+
+static void panel_separador() {
+    panel_borde("├", "─", "┤");
+}
+
+static void panel_fin() {
+    panel_borde("└", "─", "┘");
 }
 
 static std::string a_hex(unsigned valor, int digitos) {
@@ -35,8 +112,9 @@ static std::string a_hex(unsigned valor, int digitos) {
     return oss.str();
 }
 
+// ---- [ENTRADA] Lectura robusta de lineas, enteros y rangos ----
 static bool leer_linea(const std::string& etiqueta, std::string& texto) {
-    std::cout << etiqueta;
+    std::cout << ui::color(etiqueta, ui::CIAN);
     std::cout.flush();
     return static_cast<bool>(std::getline(std::cin, texto));
 }
@@ -61,6 +139,7 @@ static bool leer_rango(const std::string& etiqueta, int minimo,
     }
 }
 
+// ---- [ASM] Buscar ejemplos, resolver rutas y desensamblar palabras ----
 static std::vector<std::string> listar_asm() {
     std::vector<std::string> archivos;
     std::error_code ec;
@@ -125,6 +204,7 @@ static void imprimir_palabras(const std::vector<uint16_t>& palabras) {
     std::cout << std::setfill(' ');
 }
 
+// ---- [TRAZA] Instantanea de una etapa y de un ciclo completo ----
 struct EtapaVisible {
     bool valido = false;
     uint16_t instruccion = 0;
@@ -154,47 +234,84 @@ static std::string texto_etapa(const EtapaVisible& etapa) {
     return etapa.valido ? desensamblar(etapa.instruccion) : "burbuja";
 }
 
+static const char* color_etapa(const EtapaVisible& etapa) {
+    if (etapa.descartada) return ui::AMARILLO;
+    if (!etapa.valido || etapa.retenida || etapa.opcode == isa8::OP_NOP) {
+        return ui::GRIS;
+    }
+    return ui::VERDE;
+}
+
+static void columna(const std::string& texto, size_t ancho, const char* color,
+                    bool derecha = false, bool ultima = false) {
+    std::cout << " " << ui::celda(texto, ancho, color, derecha) << " ";
+    if (!ultima) std::cout << ui::color("│", ui::GRIS);
+}
+
+static void imprimir_separador_traza() {
+    const std::array<int, 9> anchos =
+        {5, 3, ANCHO_ETAPA, ANCHO_ETAPA, ANCHO_ETAPA, ANCHO_ETAPA,
+         ANCHO_ETAPA, 1, 1};
+    for (size_t i = 0; i < anchos.size(); ++i) {
+        std::cout << ui::color(ui::repetir("─", anchos[i] + 2), ui::GRIS);
+        if (i + 1 != anchos.size()) std::cout << ui::color("┼", ui::GRIS);
+    }
+    std::cout << "\n";
+}
+
 static void imprimir_encabezado_traza() {
-    std::cout << std::right << std::setw(5) << "Ciclo" << "  "
-              << std::setw(3) << "PC" << "  " << std::left
-              << std::setw(ANCHO_ETAPA) << "IF"
-              << std::setw(ANCHO_ETAPA) << "ID"
-              << std::setw(ANCHO_ETAPA) << "EX"
-              << std::setw(ANCHO_ETAPA) << "MEM"
-              << std::setw(ANCHO_ETAPA) << "WB" << " Z C\n";
+    columna("Ciclo", 5, ui::CIAN, true);
+    columna("PC", 3, ui::CIAN, true);
+    columna("IF", ANCHO_ETAPA, ui::CIAN);
+    columna("ID", ANCHO_ETAPA, ui::CIAN);
+    columna("EX", ANCHO_ETAPA, ui::CIAN);
+    columna("MEM", ANCHO_ETAPA, ui::CIAN);
+    columna("WB", ANCHO_ETAPA, ui::CIAN);
+    columna("Z", 1, ui::CIAN);
+    columna("C", 1, ui::CIAN, false, true);
+    std::cout << "\n";
+    imprimir_separador_traza();
 }
 
 static void imprimir_ciclo(const CicloVisible& v, bool con_registros) {
-    std::cout << std::right << std::setw(5) << std::dec << v.ciclo << "  "
-              << std::setw(3) << v.pc << "  " << std::left
-              << std::setw(ANCHO_ETAPA) << texto_etapa(v.etapa_if)
-              << std::setw(ANCHO_ETAPA) << texto_etapa(v.etapa_id)
-              << std::setw(ANCHO_ETAPA) << texto_etapa(v.etapa_ex)
-              << std::setw(ANCHO_ETAPA) << texto_etapa(v.etapa_mem)
-              << std::setw(ANCHO_ETAPA) << texto_etapa(v.etapa_wb)
-              << " " << (v.z ? 1 : 0) << " " << (v.c ? 1 : 0) << "\n";
+    columna(std::to_string(v.ciclo), 5, "", true);
+    columna(std::to_string(v.pc), 3, ui::CIAN, true);
+    columna(texto_etapa(v.etapa_if), ANCHO_ETAPA, color_etapa(v.etapa_if));
+    columna(texto_etapa(v.etapa_id), ANCHO_ETAPA, color_etapa(v.etapa_id));
+    columna(texto_etapa(v.etapa_ex), ANCHO_ETAPA, color_etapa(v.etapa_ex));
+    columna(texto_etapa(v.etapa_mem), ANCHO_ETAPA, color_etapa(v.etapa_mem));
+    columna(texto_etapa(v.etapa_wb), ANCHO_ETAPA, color_etapa(v.etapa_wb));
+    columna(v.z ? "1" : "0", 1, v.z ? ui::VERDE : ui::GRIS);
+    columna(v.c ? "1" : "0", 1, v.c ? ui::VERDE : ui::GRIS, false, true);
+    std::cout << "\n";
+
     if (con_registros) {
         std::cout << "       ";
         for (unsigned i = 0; i < v.registros.size(); ++i) {
-            std::cout << "R" << i << "=" << std::right << std::setw(3)
-                      << std::setfill(' ') << std::dec << v.registros[i] << " ";
+            std::ostringstream registro;
+            registro << "R" << i << "=" << std::right << std::setw(3)
+                     << std::setfill(' ') << std::dec << v.registros[i];
+            std::cout << ui::color(registro.str(),
+                                   v.registros[i] == 0 ? ui::GRIS : ui::VERDE)
+                      << " ";
         }
         std::cout << "\n";
     }
-    std::cout << std::right << std::dec << std::setfill(' ');
 }
 
 static void imprimir_linea_etapa(const std::string& nombre,
                                  const EtapaVisible& etapa) {
-    std::cout << "  " << nombre << ": ";
+    std::string texto = nombre + ": ";
     if (etapa.valido) {
-        std::cout << "0x" << a_hex(etapa.instruccion, 4) << " "
-                  << desensamblar(etapa.instruccion) << "\n";
+        texto += "0x" + a_hex(etapa.instruccion, 4) + " " +
+                 desensamblar(etapa.instruccion);
     } else {
-        std::cout << "burbuja\n";
+        texto += "burbuja";
     }
+    panel_linea(texto, color_etapa(etapa));
 }
 
+// ---- [DEMO] Contenedor de la CPU, el portero y las senales de la demo ----
 class DemoStriker {
 public:
     DemoStriker()
@@ -262,12 +379,15 @@ private:
     bool ejecutar_paso_a_paso();
     bool ejecutar_breakpoint();
     void imprimir_pipeline() const;
-    void imprimir_cpu(bool halt, bool con_ir) const;
-    void imprimir_registros() const;
-    void imprimir_memoria_no_nula() const;
+    std::string texto_cpu(bool halt, bool con_ir) const;
+    std::string texto_banderas() const;
+    std::array<std::string, 2> lineas_registros() const;
+    std::vector<std::string> lineas_memoria() const;
     void imprimir_resumen_disparo(bool halt) const;
+    void imprimir_resumen_asm(bool halt) const;
 };
 
+// [DEMO] Une los puertos del Striker8 con las senales locales y el portero.
 void DemoStriker::conectar() {
     dut.clk(reloj);
     dut.reset(reset);
@@ -310,10 +430,12 @@ void DemoStriker::conectar() {
     portero.resp_dato(s_resp_dato);
 }
 
+// [DEMO] Avanza el reloj de SystemC el numero de ciclos indicado.
 void DemoStriker::avanzar(unsigned long ciclos) {
     for (unsigned long i = 0; i < ciclos; ++i) sc_start(10, SC_NS);
 }
 
+// ---- [PIPELINE] Lectura de las cuatro etapas y de la siguiente busqueda ----
 EtapaVisible DemoStriker::leer_if_id() const {
     return {dut.if_id_valido(), dut.if_id_instruccion(), dut.if_id_opcode()};
 }
@@ -342,12 +464,14 @@ bool DemoStriker::hay_parada_en_pipeline() const {
 }
 
 EtapaVisible DemoStriker::leer_siguiente_if() const {
+    // [FETCH] IF: se muestra la palabra que el PC va a buscar.
     if (detenido.read() || hay_parada_en_pipeline()) return {};
     const uint16_t palabra =
         static_cast<uint16_t>(dut.memoria_programa->contenido(dut.valor_pc()));
     return {true, palabra, isa8::codigo(palabra)};
 }
 
+// [TRAZA] Avanza un ciclo guardando el estado anterior y el posterior.
 CicloVisible DemoStriker::avanzar_observado() {
     const unsigned pc_antes = dut.valor_pc();
     const EtapaVisible id = leer_if_id();
@@ -388,6 +512,7 @@ CicloVisible DemoStriker::avanzar_observado() {
     return v;
 }
 
+// [PIPELINE] Ejecuta hasta HALT o hasta el limite de ciclos.
 bool DemoStriker::ejecutar_hasta_halt(unsigned long maximo, bool traza) {
     if (traza) imprimir_encabezado_traza();
     while (!detenido.read() && dut.ciclos_ejecutados() < maximo) {
@@ -397,6 +522,7 @@ bool DemoStriker::ejecutar_hasta_halt(unsigned long maximo, bool traza) {
     return detenido.read();
 }
 
+// [DEMO] Deja entradas y reset listos antes de pulsar lanzar.
 void DemoStriker::preparar_lanzamiento(unsigned x, unsigned y, unsigned p,
                                        unsigned modo) {
     lanzar.write(false);
@@ -410,6 +536,7 @@ void DemoStriker::preparar_lanzamiento(unsigned x, unsigned y, unsigned p,
     avanzar();
 }
 
+// [DEMO] Lanza el programa fijo de la ROM con las entradas indicadas.
 bool DemoStriker::lanzar_programa(unsigned x, unsigned y, unsigned p,
                                   unsigned modo) {
     preparar_lanzamiento(x, y, p, modo);
@@ -419,6 +546,7 @@ bool DemoStriker::lanzar_programa(unsigned x, unsigned y, unsigned p,
     return ejecutar_hasta_halt(20000, false);
 }
 
+// [ASM] Carga las palabras ensambladas y arranca la CPU desde cero.
 void DemoStriker::comenzar_asm(const std::vector<uint16_t>& palabras) {
     portero.habilitar(false);
     dut.memoria_datos->limpiar();
@@ -429,71 +557,113 @@ void DemoStriker::comenzar_asm(const std::vector<uint16_t>& palabras) {
     lanzar.write(false);
 }
 
+// [DEMO] Devuelve la ROM y el portero a su estado normal tras un .asm.
 void DemoStriker::restaurar_programa() {
     dut.cargar_programa_predeterminado();
     portero.habilitar(true);
 }
 
-void DemoStriker::imprimir_registros() const {
-    std::cout << "Registros:\n";
+std::string DemoStriker::texto_cpu(bool halt, bool con_ir) const {
+    std::ostringstream oss;
+    oss << "ciclos=" << dut.ciclos_ejecutados() << " PC=" << dut.valor_pc();
+    if (con_ir) oss << " IR=0x" << a_hex(dut.valor_ir(), 4);
+    oss << " estado=" << (halt ? "HALT" : "pausa/limite");
+    return oss.str();
+}
+
+std::string DemoStriker::texto_banderas() const {
+    std::ostringstream oss;
+    oss << "Z=" << (dbg_z.read() ? 1 : 0) << " C=" << (dbg_c.read() ? 1 : 0);
+    return oss.str();
+}
+
+std::array<std::string, 2> DemoStriker::lineas_registros() const {
+    std::array<std::string, 2> lineas;
     for (unsigned fila = 0; fila < 2; ++fila) {
-        std::cout << "  ";
+        std::ostringstream oss;
         for (unsigned col = 0; col < 4; ++col) {
             const unsigned i = fila * 4 + col;
-            std::cout << "R" << i << "=" << std::right << std::setw(3)
-                      << std::setfill(' ') << std::dec << dut.valor_registro(i)
-                      << "  ";
+            oss << "R" << i << "=" << std::right << std::setw(3)
+                << std::setfill(' ') << std::dec << dut.valor_registro(i) << "  ";
         }
-        std::cout << "\n";
+        lineas[fila] = oss.str();
     }
+    return lineas;
 }
 
-void DemoStriker::imprimir_cpu(bool halt, bool con_ir) const {
-    std::cout << "CPU: ciclos=" << dut.ciclos_ejecutados()
-              << " PC=" << dut.valor_pc();
-    if (con_ir) std::cout << " IR=0x" << a_hex(dut.valor_ir(), 4);
-    std::cout << " Z=" << (dbg_z.read() ? 1 : 0)
-              << " C=" << (dbg_c.read() ? 1 : 0)
-              << " estado=" << (halt ? "HALT" : "pausa/limite") << "\n";
-    if (err_instr.read()) std::cout << "Error: instruccion invalida.\n";
-    if (err_com.read()) std::cout << "Error: comunicacion del buzon.\n";
-}
-
-void DemoStriker::imprimir_resumen_disparo(bool halt) const {
-    std::cout << "Resultado: X=" << dut.valor_dato(RES_X)
-              << " Y=" << dut.valor_dato(RES_Y)
-              << " T=" << dut.valor_dato(RES_T)
-              << " Pf=" << dut.valor_dato(RES_P) << "\n";
-    imprimir_cpu(halt, false);
-    imprimir_registros();
-}
-
-void DemoStriker::imprimir_memoria_no_nula() const {
-    std::cout << "Memoria no nula:";
-    unsigned contador = 0;
+std::vector<std::string> DemoStriker::lineas_memoria() const {
+    std::vector<std::string> lineas;
+    std::ostringstream actual;
+    unsigned en_linea = 0;
     for (unsigned dir = 0; dir < 256; ++dir) {
         const unsigned valor = dut.valor_dato(dir);
         if (valor == 0) continue;
-        if (contador % 6 == 0) std::cout << "\n  ";
-        std::cout << "[0x" << a_hex(dir, 2) << "]=" << valor << "  ";
-        ++contador;
+        if (en_linea == 4) {
+            lineas.push_back(actual.str());
+            actual.str("");
+            en_linea = 0;
+        }
+        actual << "[0x" << a_hex(dir, 2) << "]=" << valor << "  ";
+        ++en_linea;
     }
-    if (contador == 0) std::cout << " ninguna";
-    std::cout << "\n";
+    if (en_linea != 0) lineas.push_back(actual.str());
+    if (lineas.empty()) lineas.push_back("ninguna");
+    return lineas;
+}
+
+// [TRAZA] Paneles compactos para resultados, registros y memoria.
+void DemoStriker::imprimir_resumen_disparo(bool halt) const {
+    panel_inicio("Resultado del disparo");
+    std::ostringstream resultado;
+    resultado << "X=" << dut.valor_dato(RES_X) << " Y=" << dut.valor_dato(RES_Y)
+              << " T=" << dut.valor_dato(RES_T)
+              << " Pf=" << dut.valor_dato(RES_P);
+    panel_linea(resultado.str(), ui::VERDE);
+    panel_separador();
+    panel_linea(texto_cpu(halt, false));
+    panel_linea(texto_banderas(), ui::VERDE);
+    panel_separador();
+    for (const std::string& linea : lineas_registros()) panel_linea(linea);
+    if (err_instr.read()) panel_linea("Error: instruccion invalida", ui::ROJO);
+    if (err_com.read()) panel_linea("Error: comunicacion del buzon", ui::ROJO);
+    panel_fin();
+}
+
+void DemoStriker::imprimir_resumen_asm(bool halt) const {
+    panel_inicio("Resumen del programa");
+    panel_linea(texto_cpu(halt, true));
+    panel_linea(texto_banderas(), ui::VERDE);
+    panel_separador();
+    for (const std::string& linea : lineas_registros()) panel_linea(linea);
+    panel_separador();
+    panel_linea("Memoria no nula:", ui::CIAN);
+    for (const std::string& linea : lineas_memoria()) panel_linea(linea);
+    if (err_instr.read()) panel_linea("Error: instruccion invalida", ui::ROJO);
+    if (err_com.read()) panel_linea("Error: comunicacion del buzon", ui::ROJO);
+    panel_fin();
 }
 
 void DemoStriker::imprimir_pipeline() const {
-    std::cout << "Ciclo=" << dut.ciclos_ejecutados() << " PC=" << dut.valor_pc()
-              << " Z=" << (dbg_z.read() ? 1 : 0)
-              << " C=" << (dbg_c.read() ? 1 : 0) << "\n";
+    panel_inicio("Breakpoint - Pipeline detenido", ui::AMARILLO);
+    std::ostringstream estado;
+    estado << "Ciclo=" << dut.ciclos_ejecutados() << " PC=" << dut.valor_pc();
+    panel_linea(estado.str(), ui::AMARILLO);
+    panel_linea(texto_banderas(), ui::VERDE);
+    panel_separador();
     imprimir_linea_etapa("IF", leer_siguiente_if());
     imprimir_linea_etapa("ID", leer_if_id());
     imprimir_linea_etapa("EX", leer_id_ex());
     imprimir_linea_etapa("MEM", leer_ex_mem());
     imprimir_linea_etapa("WB", leer_mem_wb());
-    imprimir_registros();
+    panel_separador();
+    for (const std::string& linea : lineas_registros()) panel_linea(linea);
+    panel_separador();
+    panel_linea("Memoria no nula:", ui::AMARILLO);
+    for (const std::string& linea : lineas_memoria()) panel_linea(linea);
+    panel_fin();
 }
 
+// [DISPARO] Pide X, Y y potencia y ejecuta la ROM en modo manual.
 void DemoStriker::disparo_manual() {
     titulo("Disparo manual");
     int x = 0, y = 0, p = 0;
@@ -510,6 +680,7 @@ void DemoStriker::disparo_manual() {
     imprimir_resumen_disparo(halt);
 }
 
+// [ALEATORIO] Genera una entrada valida y la deja calcular por la CPU real.
 void DemoStriker::disparo_automatico() {
     titulo("Disparo automatico aleatorio");
     std::uniform_int_distribution<unsigned> distribuir_x(0, 31);
@@ -518,8 +689,10 @@ void DemoStriker::disparo_automatico() {
     const unsigned x = distribuir_x(generador);
     const unsigned y = distribuir_y(generador);
     const unsigned potencia = distribuir_potencia(generador);
-    std::cout << "Entrada generada: X=" << x << " Y=" << y
-              << " Potencia=" << potencia << "\n";
+    std::ostringstream entrada;
+    entrada << "Entrada generada: X=" << x << " Y=" << y
+            << " Potencia=" << potencia;
+    std::cout << ui::color(entrada.str(), ui::VERDE) << "\n";
 
     const uint8_t respuesta[6] = {0xB2, 0x11, 0x22, 0x33, 0x44, 0x55};
     portero.configurar(respuesta, 3, true);
@@ -530,8 +703,9 @@ void DemoStriker::disparo_automatico() {
     imprimir_resumen_disparo(halt);
 }
 
+// [PASO] Avanza solo con Enter; q vuelve al menu y c no hace nada.
 bool DemoStriker::ejecutar_paso_a_paso() {
-    std::cout << "Enter: ciclo | q: menu\n";
+    std::cout << ui::color("Enter: ciclo | q: menu\n", ui::GRIS);
     imprimir_encabezado_traza();
     while (!detenido.read() && dut.ciclos_ejecutados() < MAX_CICLOS_ASM) {
         std::string orden;
@@ -543,6 +717,7 @@ bool DemoStriker::ejecutar_paso_a_paso() {
     return detenido.read();
 }
 
+// [BREAKPOINT] Corre hasta un ciclo o PC y luego permite avanzar con Enter.
 bool DemoStriker::ejecutar_breakpoint() {
     std::cout << "Breakpoint: 1=ciclo, 2=PC\n";
     int tipo = 1;
@@ -573,10 +748,8 @@ bool DemoStriker::ejecutar_breakpoint() {
         return detenido.read();
     }
 
-    titulo("Pipeline detenido");
     imprimir_pipeline();
-    imprimir_memoria_no_nula();
-    std::cout << "Enter: ciclo | q: menu\n";
+    std::cout << ui::color("Enter: ciclo | q: menu\n", ui::GRIS);
     imprimir_encabezado_traza();
 
     while (!detenido.read() && dut.ciclos_ejecutados() < MAX_CICLOS_ASM) {
@@ -589,6 +762,7 @@ bool DemoStriker::ejecutar_breakpoint() {
     return detenido.read();
 }
 
+// [ASM] Menu de ejemplos: elige, ensambla y lanza traza o breakpoint.
 void DemoStriker::ejecutar_asm_interactivo() {
     titulo("Ejecutar archivo .asm");
     const std::vector<std::string> archivos = listar_asm();
@@ -631,12 +805,11 @@ void DemoStriker::ejecutar_asm_interactivo() {
     if (modo == 2) halt = ejecutar_paso_a_paso();
     if (modo == 3) halt = ejecutar_breakpoint();
 
-    imprimir_cpu(halt, true);
-    imprimir_registros();
-    imprimir_memoria_no_nula();
+    imprimir_resumen_asm(halt);
     restaurar_programa();
 }
 
+// [ASM] Ruta no interactiva para make asm y ./demo_striker archivo.asm.
 int DemoStriker::ejecutar_asm_argumento(const std::string& argumento) {
     const std::string ruta = resolver_ruta_asm(argumento);
     const asm_striker::ResultadoEnsamblado ens =
@@ -655,21 +828,23 @@ int DemoStriker::ejecutar_asm_argumento(const std::string& argumento) {
     imprimir_palabras(ens.palabras);
     comenzar_asm(ens.palabras);
     const bool halt = ejecutar_hasta_halt(MAX_CICLOS_ASM, false);
-    imprimir_cpu(halt, true);
-    imprimir_registros();
-    imprimir_memoria_no_nula();
+    imprimir_resumen_asm(halt);
     restaurar_programa();
     return (halt && !err_instr.read()) ? 0 : 1;
 }
 
+// [MENU] Opciones principales de la demo.
 static void mostrar_menu() {
-    std::cout << "\nSTRIKER-8\n"
-              << "1. Disparo manual\n"
-              << "2. Disparo automatico\n"
-              << "3. Ejecutar archivo .asm (Pipeline + Breakpoint)\n"
-              << "0. Salir\n";
+    std::cout << "\n";
+    panel_inicio("STRIKER-8");
+    panel_linea("1. Disparo manual");
+    panel_linea("2. Disparo automatico");
+    panel_linea("3. Ejecutar archivo .asm (Pipeline + Breakpoint)");
+    panel_linea("0. Salir");
+    panel_fin();
 }
 
+// [DEMO] Punto de entrada: menu interactivo o un .asm por argumento.
 int sc_main(int argc, char* argv[]) {
     if (argc > 2) {
         std::cerr << "Uso: ./demo_striker [archivo.asm]\n";

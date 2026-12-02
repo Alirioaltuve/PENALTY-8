@@ -1,6 +1,6 @@
 // ============================================================
-// [PRUEBAS] portero_simulado.h - portero de apoyo para el banco
-// Ve el pulso REQ y entrega 6 bytes en orden con ACK.
+// [PRUEBAS] portero_simulado.h - portero de apoyo para la demo
+// [MAILBOX] Ve el pulso REQ y entrega 6 bytes en orden con ACK.
 // NO es el GOALKEEPER-8 real; solo responde a STRIKER-8 en las pruebas.
 // ============================================================
 
@@ -43,6 +43,7 @@ SC_MODULE(RespondedorPortero) {
         arrancar = false;
     }
 
+    // [PRUEBAS] Activa o desactiva las respuestas del portero.
     void habilitar(bool valor) {
         habilitado = valor;
         if (!habilitado) { activo = false; arrancar = false; }

@@ -50,8 +50,7 @@ striker-8/
 +-- ensamblador_asm.h/.cpp  Ensamblador .asm de dos pasadas
 +-- portero_simulado.h      Respondedor REQ/ACK usado por la demo
 +-- demo_striker.cpp        Unico sc_main: menu, CLI, trazas y breakpoints
-+-- examples_asm/           Programas .asm seleccionables desde el menu
-+-- programa.asm            Programa de ejemplo para `make asm`
++-- examples_asm/           Todos los programas .asm, incluido suma.asm
 +-- Makefile                Compilacion y ejecucion en WSL/Linux
 +-- README.md               Este documento
 ```
@@ -466,7 +465,7 @@ make                         # compila demo_striker
 make run                     # compila si hace falta y abre el menu
 make demo                    # equivalente a make run
 make clean && make           # recompilacion limpia
-make asm                     # ensambla y ejecuta programa.asm
+make asm                     # ensambla y ejecuta examples_asm/suma.asm
 make asm ASM=suma.asm        # busca examples_asm/suma.asm
 make asm ASM=ruta/archivo.asm
 ```
@@ -541,9 +540,9 @@ en `examples_asm/`:
 
 ```bash
 make asm
-make asm ASM=mi_programa.asm
-./demo_striker mi_programa.asm
-./demo_striker examples_asm/mi_programa.asm
+make asm ASM=suma.asm
+./demo_striker suma.asm
+./demo_striker examples_asm/suma.asm
 ```
 
 El ensamblador real está en `ensamblador_asm.h/.cpp` y sigue este flujo:
@@ -572,7 +571,7 @@ inicio: LDI R0, 10
 Salida actual de `make asm`:
 
 ```text
-Programa: programa.asm (4 instrucciones)
+Programa: suma.asm (4 instrucciones)
 Palabras de 16 bits:
   000:0x380A  001:0x3904  002:0x1A04  003:0x9800
 CPU: ciclos=8 PC=4 IR=0x9800 Z=0 C=1 estado=HALT
