@@ -59,6 +59,10 @@ Todos los módulos anteriores se enlazan en **un solo ejecutable**:
 `demo_striker`. El archivo `demo_striker.cpp` contiene el único `sc_main`; la
 CPU, la ALU, las memorias, el buzón y el ensamblador siguen separados por módulo.
 
+`portero_simulado.h` es un respondedor de apoyo: en las opciones 1 y 2 escucha `req_valid`, espera un retardo configurable y devuelve 6 bytes ordenados para completar REQ/ACK y medir `reaction_ticks`; **no es GOALKEEPER-8 real**.
+Los `.h` declaran módulos y puertos, mientras los `.cpp` contienen las implementaciones SystemC reales (no son archivos de prueba).
+El `Makefile` compila y enlaza esos módulos en el único ejecutable `demo_striker`.
+
 ---
 
 ## 2. Arquitectura del computador

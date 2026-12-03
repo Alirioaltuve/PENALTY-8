@@ -13,7 +13,7 @@
 // ---- [ISA] ISA RISC load/store de 16 bits, opcode en [15:11] (5 bits) ----
 namespace isa8 {
 
-/// [ISA] Opcodes de 5 bits (0x00..0x13).
+/// ~[ISA] Opcodes de 5 bits (0x00..0x13). (OP_MOV, OP_ADD, OP_JMP, OP_HALT)
 enum CodigoOperacion {
     OP_NOP = 0x00, ///< NOP: no cambia nada
     OP_MOV = 0x01, ///< MOV: Rd = Rs1
@@ -37,10 +37,10 @@ enum CodigoOperacion {
     OP_HALT = 0x13 ///< HALT: para la CPU
 };
 
-/// [ISA] 0x14 no existe; el control lo marca invalido.
+/// ~[ISA] 0x14 no existe; el control lo marca invalido.
 static const unsigned OP_RESERVADO = 0x14;
 
-/// [ALU] Codigos de ALU de 3 bits.
+/// ~[ALU] Codigos de ALU de 3 bits.
 enum OperacionALU {
     ALU_ADD = 0, ///< suma: C = acarreo
     ALU_SUB = 1, ///< resta: C = A>=B
@@ -77,7 +77,7 @@ struct ControlSenales {
     bool instruccion_invalida; ///< opcode fuera de la ISA
 };
 
-/// [CONTROL] Traduce el opcode a senales; si no lo conoce deja todo a 0 y marca error.
+/// ~[CONTROL] Traduce el opcode a senales; si no lo conoce deja todo a 0 y marca error.
 inline ControlSenales decodificar_control(unsigned op) {
     ControlSenales s;
     s.operacion_alu = ALU_ADD;
@@ -209,7 +209,7 @@ struct ResultadoALU {
     bool acarreo;       ///< C: acarreo o A>=B
 };
 
-/// [ALU] Hace la operacion y devuelve resultado, Z y C.
+/// ~[ALU] Hace la operacion y devuelve resultado, Z y C.
 inline ResultadoALU evaluar_alu(unsigned a, unsigned b, unsigned op) {
     ResultadoALU r;
     r.resultado = 0;

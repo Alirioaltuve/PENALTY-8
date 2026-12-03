@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <cstddef>
 
-// [PROGRAMA] 99 palabras de 16 bits (13 filas de 8 y una de 3)
+// ~[PROGRAMA] 99 palabras de 16 bits (13 filas de 8 y una de 3)
 static const uint16_t programa_striker[] = {
     /* palabras  0- 7 */ 0x5000, 0x5101, 0x5202, 0x5303, 0x46EA, 0x3078, 0x680A, 0x40E7,
     /* palabras  8-15 */ 0x41E8, 0x42E9, 0x47E0, 0x301C, 0x900E, 0x08E0, 0x47E1, 0x303C,

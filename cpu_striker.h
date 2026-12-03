@@ -37,7 +37,7 @@ SC_MODULE(Striker8) {
     sc_out<sc_uint<8>> resultado_potencia; ///< potencia final
     sc_out<sc_uint<8>> resultado_id;       ///< id del disparo
 
-    // Observabilidad de la CPU
+    // ~Observabilidad de la CPU
     sc_out<sc_uint<8>>  pc_actual;         ///< PC de IF
     sc_out<sc_uint<16>> ir_actual;         ///< instruccion retirada (WB)
     sc_out<bool>        bandera_cero;      ///< Z

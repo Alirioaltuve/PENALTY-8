@@ -619,6 +619,34 @@ void DemoStriker::imprimir_resumen_disparo(bool halt) const {
               << " T=" << dut.valor_dato(RES_T)
               << " Pf=" << dut.valor_dato(RES_P);
     panel_linea(resultado.str(), ui::VERDE);
+
+    // [MAILBOX] Estado del tiro y del intercambio REQ/ACK de la ROM.
+    const unsigned potencia_final = dut.valor_dato(RES_P);
+    const bool ack_recibido = dut.valor_dato(RES_ESTADO) != 0;
+    std::ostringstream estado;
+    estado << "Estado: "
+           << (potencia_final == 0 ? "tiro sin potencia" : "tiro valido al arco")
+           << " | peticion enviada, "
+           << (ack_recibido ? "ACK recibido" : "sin respuesta");
+    panel_linea(estado.str(),
+                (ack_recibido && potencia_final != 0) ? ui::VERDE : ui::AMARILLO);
+
+    // [MAILBOX] La ROM guardo la respuesta y los ticks medidos por el buzon.
+    std::ostringstream respuesta;
+    respuesta << "Portero simulado: ";
+    if (ack_recibido) {
+        for (unsigned i = 0; i < 6; ++i) {
+            if (i != 0) respuesta << " ";
+            respuesta << a_hex(dut.valor_dato(RES_RESPUESTA_0 + i), 2);
+        }
+    } else {
+        respuesta << "sin respuesta";
+    }
+    const unsigned ticks = dut.valor_dato(RES_TICKS_L) |
+                           (dut.valor_dato(RES_TICKS_H) << 8);
+    respuesta << " | reaction_ticks=" << ticks;
+    panel_linea(respuesta.str(), ack_recibido ? ui::CIAN : ui::AMARILLO);
+
     panel_separador();
     panel_linea(texto_cpu(halt, false));
     panel_linea(texto_banderas(), ui::VERDE);
@@ -717,7 +745,7 @@ bool DemoStriker::ejecutar_paso_a_paso() {
     return detenido.read();
 }
 
-// [BREAKPOINT] Corre hasta un ciclo o PC y luego permite avanzar con Enter.
+// ~[BREAKPOINT] Corre hasta un ciclo o PC y luego permite avanzar con Enter.
 bool DemoStriker::ejecutar_breakpoint() {
     std::cout << "Breakpoint: 1=ciclo, 2=PC\n";
     int tipo = 1;
@@ -833,7 +861,7 @@ int DemoStriker::ejecutar_asm_argumento(const std::string& argumento) {
     return (halt && !err_instr.read()) ? 0 : 1;
 }
 
-// [MENU] Opciones principales de la demo.
+// ~[MENU] Opciones principales de la demo.
 static void mostrar_menu() {
     std::cout << "\n";
     panel_inicio("STRIKER-8");

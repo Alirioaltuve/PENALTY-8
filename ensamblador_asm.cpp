@@ -77,7 +77,7 @@ static std::vector<std::string> separar_operandos(const std::string& resto) {
     return ops;
 }
 
-// ---- [ENSAMBLADOR] Lectura, dos pasadas y codificacion ----
+// ---- ~[ENSAMBLADOR] Lectura, dos pasadas y codificacion ----
 ResultadoEnsamblado ensamblar_archivo(const std::string& ruta) {
     ResultadoEnsamblado res;
     res.ok = false;

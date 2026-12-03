@@ -54,17 +54,17 @@ void Striker8::procesar() {
 
     ++ciclos;
 
-    // ---- [PIPELINE] WB: escribe el banco primero ----
+    // ---- ~[PIPELINE] WB: escribe el banco primero ----
     // [FORWARDING] WB->ID: ID lee el dato recien escrito en este ciclo.
     if (mem_wb.valido && mem_wb.escribe_registro) {
         banco->escribir_directo(mem_wb.rd, mem_wb.dato);
     }
 
-    // ---- [PIPELINE] EX: forwarding y calculo de la ALU ----
+    // ---- ~[PIPELINE] EX: forwarding y calculo de la ALU ----
     unsigned ex_valor1 = id_ex.valor1;
     unsigned ex_valor2 = id_ex.valor2;
 
-    // [FORWARDING] EX/MEM reenvia el resultado que acaba de salir de EX.
+    // ~[FORWARDING] EX/MEM reenvia el resultado que acaba de salir de EX.
     // [STALL] Un LD/IN en MEM no se reenvia: su dato aun no existe.
     if (id_ex.usa_fuente1) {
         if (ex_mem.valido && ex_mem.control.escribe_registro &&
@@ -104,7 +104,7 @@ void Striker8::procesar() {
     // [MEMORIA] Dato que escribe ST o envia OUT.
     const unsigned ex_dato_guardar = ex_valor1;
 
-    // ---- [PIPELINE] MEM: datos, E/S y buzon ----
+    // ---- ~[PIPELINE] MEM: datos, E/S y buzon ----
     unsigned mem_dato = ex_mem.resultado;
 
     if (ex_mem.valido) {
@@ -130,7 +130,6 @@ void Striker8::procesar() {
         }
     }
 
-    // ---- [PIPELINE] ID: decodifica, lee registros y saltos ----
     EtapaID_EX id_ex_siguiente;   ///< [PIPELINE] burbuja por defecto
 
     bool stall = false;
@@ -138,6 +137,7 @@ void Striker8::procesar() {
     unsigned pc_salto = 0;
     bool halt_en_id = false;
 
+    // ---- ~[PIPELINE] ID: decodifica, lee registros y saltos ----
     if (if_id.valido) {
         const unsigned instr = if_id.instruccion;
         const unsigned op = isa8::codigo(instr);
@@ -171,7 +171,7 @@ void Striker8::procesar() {
             id_ex_siguiente.valor1 = banco->valor(id_ex_siguiente.rd);
         }
 
-        // ---- [STALL] Peligro de datos load-use ----
+        // ---- ~[STALL] Peligro de datos load-use ----
         // [STALL] LD/IN en EX y consumidor en ID: burbuja y congelar.
         if (id_ex.valido &&
             (id_ex.control.lee_memoria || id_ex.control.es_entrada) &&
@@ -266,14 +266,14 @@ void Striker8::procesar() {
         id_ex_siguiente.valido = false;
         pc_siguiente = pc_reg;
     } else {
-        // [FETCH] IF normal: mem[PC] y PC+1.
+        // ~[FETCH] IF normal: mem[PC] y PC+1.
         if_id_siguiente.valido = true;
         if_id_siguiente.instruccion = memoria_programa->contenido(pc_reg);
         if_id_siguiente.pc = pc_reg;
-        pc_siguiente = (pc_reg + 1u) & 0xFFu;
+        pc_siguiente = (pc_reg + 1u) & 0xFFu; //pc
     }
 
-    // ---- [BANDERAS] Z y C salen de EX ----
+    // ---- ~[BANDERAS] Z y C salen de EX ----
     if (id_ex.valido && id_ex.control.actualiza_banderas) {
         z = alu_ex.cero;
         c = alu_ex.acarreo;
@@ -309,7 +309,7 @@ void Striker8::procesar() {
     bandera_cero.write(z);
     bandera_acarreo.write(c);
     error_instruccion.write(error_instr);
-}
+} 
 
 // [PIPELINE] Deja las 4 etapas como burbujas.
 void Striker8::inicializar_pipeline() {
@@ -407,7 +407,7 @@ void Striker8::cargar_programa_predeterminado() {
     }
 }
 
-// ---- [ISA] Nombres de la ISA para trazas y pruebas ----
+// ---- ~[ISA] Nombres de la ISA para trazas y pruebas ----
 namespace isa8 {
 
 const char* nombre_instruccion(unsigned operacion) {
